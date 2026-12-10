@@ -86,9 +86,7 @@ RUFUS_IMG_REPORT img_report;
 FILE* fd_md5sum = NULL;
 int64_t iso_blocking_status = -1;
 uint64_t total_blocks, extra_blocks, nb_blocks, last_nb_blocks;
-#ifdef VALIDATE_SAME_VOLUME
 char target_volume[64] = { 0 };
-#endif
 
 extern uint64_t md5sum_totalbytes;
 extern BOOL preserve_timestamps, enable_ntfs_compression, validate_md5sum;
@@ -1223,7 +1221,7 @@ void GetEfiBootInfo(char* buf, size_t buf_size, const char* source)
 			for (j = 0; j < ARRAYSIZE(boot_info); j++) {
 				if (memcmp(&buf[i], boot_info[j].search_string, strlen(boot_info[j].search_string)) == 0) {
 					i += strlen(boot_info[j].search_string);
-					for (k = 0; k < 32 && i + k < buf_size - 1 && !isspace(buf[i + k]); k++);
+					for (k = 0; k < 32 && i + k < buf_size - 1 && !isspaceU(buf[i + k]); k++);
 					buf[i + k] = '\0';
 					uprintf("  Detected %s version: %s (from '%s')", boot_info[j].label, &buf[i], source);
 					return;
@@ -1296,12 +1294,11 @@ BOOL ExtractISO(const char* src_iso, const char* dest_dir, BOOL scan)
 		PrintInfo(0, MSG_202);
 	} else {
 		uprintf("Extracting files...");
-#ifdef VALIDATE_SAME_VOLUME
 		if (!GetVolumeNameForVolumeMountPointU(dest_dir, target_volume, sizeof(target_volume))) {
+			target_volume[0] = '\0';
 			uprintf("Could not get target volume GUID");
 			return FALSE;
 		}
-#endif
 		IGNORE_RETVAL(_chdirU(app_data_dir));
 		if (total_blocks == 0) {
 			uprintf("Error: ISO has not been properly scanned.");
@@ -1641,6 +1638,8 @@ out:
 		if (fd_md5sum != NULL) {
 			uprintf("Created: %s\\%s (%s)", dest_dir, md5sum_name[0], SizeToHumanReadable(ftell(fd_md5sum), FALSE, FALSE));
 			fclose(fd_md5sum);
+			// Reset, so that a later extraction doesn't reuse (or re-close) the stale handle
+			fd_md5sum = NULL;
 		} else if (md5sum_data != NULL) {
 			safe_free(md5sum_data);
 			md5sum_size = 0;
