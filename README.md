@@ -1,52 +1,49 @@
 # Rufus for Linux
 
-[Русская инструкция](README.ru.md) · [Linux guide](linux/README.md) · [Contributing](CONTRIBUTING.md) · [GPL v3](LICENSE.txt)
+[Download 0.2.0 Preview](https://github.com/Dezijer/rufus-for-Linux-/releases/tag/linux-v0.2.0) · [Русская инструкция](README.ru.md) · [Linux guide](linux/README.md) · [Contributing](CONTRIBUTING.md)
 
-Create bootable USB drives from a Linux terminal. This community fork of
-[Rufus](https://github.com/pbatard/rufus) adds an **experimental Rust CLI**
-for x86-64 and ARM64. The original Windows application is still in this
-repository. Its graphical interface and Windows-specific features are separate
-from the Linux CLI.
+Write bootable USB media from Linux using a desktop app or the command line.
+This community fork of [Rufus](https://github.com/pbatard/rufus) targets x86-64
+and ARM64. The Linux app is experimental. The desktop UI is in Russian and
+the CLI is in English.
 
-| Starting point | What to do |
+![Linux desktop showing Windows boot options and the destination image picker](linux/docs/desktop.png)
+
+| Task | Where to start |
 | --- | --- |
-| A raw disk image or a hybrid ISO | Use `write` to copy it to a removable USB disk and verify the written bytes. |
-| A Windows x64 or ARM64 ISO | Run `windows-image` to build a FAT32 UEFI installer, then write the resulting `.img`. |
-| Unsure which drive to use | Run `list` and check the model, capacity and disk sequence. Use `--dry-run` before writing. |
+| Write a raw disk image or hybrid ISO | Choose the USB device, run a dry run, then confirm the write. |
+| Prepare a Windows installer | Choose FAT32 or UEFI:NTFS, MBR or GPT. Legacy BIOS uses MBR and FAT32. |
+| Use an external USB SSD | Explicitly opt in and confirm the disk sequence. Fixed drives are hidden by default. |
+| Check a drive | Scan for read errors or perform a destructive full-capacity comparison. |
+| Keep files across Linux live sessions | Append ext4 storage to a compatible MBR hybrid image. |
+| Verify an ISO | Calculate SHA-256 or SHA-512. Verified downloads are available from the CLI. |
 
-## Build and list drives
+**Writing or testing capacity destroys data on the selected disk.** Back up
+the drive first. Unmount every partition and check the model, size and path.
+A read-only scan and dry run are available before writing.
 
-You need Linux 5.15 or newer, Rust 1.85 or newer, Cargo and a system linker.
-There are no third-party Rust dependencies. Build as your regular user.
+## Get started
+
+[Download the preview](https://github.com/Dezijer/rufus-for-Linux-/releases/tag/linux-v0.2.0)
+for your architecture. Native packages include the desktop launcher and
+Polkit policy. For example, after downloading the x86-64 Debian package, run
 
 ```sh
-git clone https://github.com/Dezijer/rufus-for-Linux-.git
-cd rufus-for-Linux-
+sudo apt install ./rufus-linux_0.2.0_amd64.deb
+rufus-linux gui
+```
+
+To build from this repository, use Rust 1.85 or newer and a system linker.
+
+```sh
 cargo build --manifest-path linux/Cargo.toml --release --locked
 linux/target/release/rufus-linux list
 ```
 
-## Check before writing
+See [dependencies and examples](linux/README.md) for image preparation,
+portable Windows deployment and the exact limits of verification.
+[Testing notes](linux/TESTING.md) distinguish synthetic media, virtual USB
+devices and checks that still require hardware.
 
-Back up the USB drive and unmount its partitions. Replace `image.img` with
-your image, `/dev/sdX` with the whole USB disk and `27` with its current
-`diskseq` from `list`. The following command opens the disk read-only.
-
-```sh
-sudo linux/target/release/rufus-linux write image.img /dev/sdX --dry-run --diskseq 27
-```
-
-**Writing destroys existing data on the selected disk.** Check the target
-again before using `--erase`. See the [full write procedure](linux/README.md#write-an-image)
-and [Windows installer instructions](linux/README.md#windows-installer-usb-uefi)
-for the next steps. A successful comparison checks the copied bytes only.
-Bootability depends on the image and the target computer.
-
-## Project scope
-
-- The [Linux code](linux/src) targets writable, removable USB disks. It skips internal drives and USB disks that report themselves as fixed.
-- Windows installer creation supports UEFI with 512-byte logical sectors. Legacy BIOS installation media and Windows To Go are outside the Linux CLI's scope.
-- For the original Windows program, see the [upstream build instructions](https://github.com/pbatard/rufus#compilation) and [official Rufus website](https://rufus.ie/).
-
-Linux changes and reports belong in [this fork](https://github.com/Dezijer/rufus-for-Linux-).
-See [how to test and contribute](CONTRIBUTING.md) and the [security policy](SECURITY.md).
+For the original Windows application, see the [upstream project](https://github.com/pbatard/rufus).
+[License](LICENSE.txt) · [Security policy](SECURITY.md)

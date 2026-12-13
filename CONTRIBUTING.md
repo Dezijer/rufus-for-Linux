@@ -21,12 +21,39 @@ cargo test --locked
 cargo build --release --locked
 ```
 
-For the full suite, install `7zip`, `genisoimage`, `mtools` and `wimtools`
-(package names on Debian 13). From the same `linux/` directory run
-`cargo test --locked -- --include-ignored`. The tests use temporary files,
-synthetic ISO and WIM data, and simulated device attributes. No USB disk
-or administrator access is needed. See the [Linux workflow](.github/workflows/linux.yml)
-for the checks on x86-64 and ARM64.
+For the full suite install `genisoimage mtools wimtools python3-pycdlib
+python3-tk xauth xvfb fdisk ntfs-3g e2fsprogs` (Debian 13). Use Python 3.11+.
+From `linux/`, run the following as a regular user.
+
+```sh
+cargo test --locked -- --include-ignored
+python3 tests/media_test.py
+xvfb-run -a python3 tests/desktop.py
+```
+
+[QEMU checks](linux/TESTING.md) use temporary file-backed devices.
+See the [workflow](.github/workflows/linux.yml) for the guest prerequisites.
+Use a readable kernel and matching modules. Never run the guest init script on the host.
+
+## Release packages
+
+From `linux/`, install the two musl targets and build the static binaries.
+
+```sh
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+cargo build --locked --release --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+packaging/build
+tests/packages
+```
+
+The package builder uses dpkg-deb, rpmbuild, squashfs-tools, tar and curl.
+It checks pinned SHA-256 values for the AppImage runtimes before packaging.
+Use a local `RUNTIME_DIR` containing both runtime files for an offline build.
+Testing also uses rpm2cpio, cpio, rpmkeys and qemu-user. Check `target/dist/`
+before publishing a preview. The generated PKGBUILD refers to the tagged
+archives, so its checksums change with every rebuild.
 
 ## Reporting a problem
 

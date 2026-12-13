@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+here=$(dirname "$(readlink -f "$0")")
+if [ "$#" = 0 ]; then set -- gui; fi
+exec "$here/usr/bin/rufus-linux" "$@"

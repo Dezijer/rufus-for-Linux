@@ -1,0 +1,21 @@
+pkgname=rufus-linux-bin
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Write bootable USB media and build Windows installers on Linux"
+arch=('x86_64' 'aarch64')
+url='https://github.com/Dezijer/rufus-for-Linux-'
+license=('GPL-3.0-or-later')
+provides=('rufus-linux')
+conflicts=('rufus-linux')
+depends=('python>=3.11' 'tk' 'polkit')
+optdepends=('python-pycdlib: Windows ISO reader' 'mtools: FAT32 support'
+            'wimlib: WIM splitting and NTFS imaging' 'ntfs-3g: NTFS support'
+            'util-linux: GPT partitioning' 'e2fsprogs: live persistence')
+source_x86_64=("$url/releases/download/linux-v$pkgver/rufus-linux-$pkgver-x86_64.tar.gz")
+source_aarch64=("$url/releases/download/linux-v$pkgver/rufus-linux-$pkgver-aarch64.tar.gz")
+sha256sums_x86_64=('@X64@')
+sha256sums_aarch64=('@ARM64@')
+
+package() {
+    cp -a "$srcdir/rufus-linux-$pkgver-$CARCH/usr" "$pkgdir/"
+}

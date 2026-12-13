@@ -33,7 +33,7 @@ class Window:
         style.configure("TButton", padding=(12, 9), background="#e7efff", foreground=BLUE, borderwidth=0)
         style.map("TButton", background=[("active", "#d6e5ff")])
         style.configure("Accent.TButton", background=BLUE, foreground=WHITE, font=(FONT, 10, "bold"))
-        style.map("Accent.TButton", background=[("disabled", "#8194b5"), ("active", "#123d94")])
+        style.map("Accent.TButton", foreground=[("disabled", "#425978")], background=[("disabled", "#dce5f1"), ("active", "#123d94")])
         style.configure("TEntry", padding=8, bordercolor="#c4cfde")
         style.configure("TCombobox", padding=7, bordercolor="#c4cfde")
         style.map("TCombobox", fieldbackground=[("readonly", WHITE)])
@@ -184,7 +184,14 @@ class Window:
                 return
         if not shutil.which("pkexec"):
             return messagebox.showerror("Rufus", "Для доступа к диску установите pkexec и агент Polkit.")
-        self.start(["pkexec", self.binary, "--json", "--cancel-stdin", *args], disk=True)
+        # FUSE AppImage mounts may be private to the desktop user.
+        binary = self.binary
+        if os.environ.get("APPIMAGE") and not os.access(self.binary, os.W_OK):
+            installed = Path("/usr/bin/rufus-linux")
+            if not installed.is_file() or installed.stat().st_uid != 0:
+                return messagebox.showerror("Rufus", "Для записи установите пакет или запустите AppImage с --appimage-extract-and-run.")
+            binary = str(installed)
+        self.start(["pkexec", binary, "--json", "--cancel-stdin", *args], disk=True)
 
     def prepare(self):
         if not self.image.get() or not self.destination.get():

@@ -3,7 +3,7 @@
 # Run from linux/ after cargo build --release. Only temporary regular files are exposed to the guest.
 set -euo pipefail
 [[ $(uname -m) = x86_64 ]]
-kernel=${KERNEL:-$(find /boot -name 'vmlinuz-*' | sort -V | tail -1)}
+kernel=${KERNEL:-$(find /boot -maxdepth 1 -name 'vmlinuz-*' | sort -V | tail -1)}
 version=${KERNEL_VERSION:-${kernel##*/vmlinuz-}}
 modules=${MODULE_ROOT:-/}
 work=$(mktemp -d)
@@ -14,12 +14,12 @@ touch "$root/rufus-qemu-fixture"
 install -m755 tests/guest-init "$root/init"
 cp "$(command -v busybox)" "$root/bin/busybox"
 ln -s busybox "$root/bin/sh"
-bin=target/release/rufus-linux
+bin=${BINARY:-target/release/rufus-linux}
 cp "$bin" "$root/bin/"
-ldd "$bin" | awk '/=> \//{print $3} /^[[:space:]]*\//{print $1}' | while read -r lib; do
+{ ldd "$bin" || true; } | awk '/=> \//{print $3} /^[[:space:]]*\//{print $1}' | while read -r lib; do
     cp -L --parents "$lib" "$root/"
 done
-for name in xhci_pci usb_storage sd_mod vfat nls_cp437 nls_ascii nls_utf8; do
+for name in xhci_pci usb_storage sd_mod vfat nls_cp437 nls_ascii nls_utf8 nls_iso8859-1; do
     modprobe -d "$modules" -S "$version" --show-depends "$name"
 done | awk '$1=="insmod" && !seen[$2]++ {print $2}' >"$work/modules"
 i=0

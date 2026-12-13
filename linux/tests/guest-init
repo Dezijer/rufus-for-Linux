@@ -32,7 +32,7 @@ rufus-linux write /test.img "$disk" --dry-run --diskseq "$num"
 if rufus-linux write /test.img "$disk" --erase --diskseq "$((num+1))"; then exit 1; fi
 [ "$before" = "$(sha256sum "$disk")" ]
 echo "PASS preflight, fixed disks and stale disk sequence"
-mount -t vfat -o ro "$disk" /mnt
+mount -t vfat -o ro,codepage=437,iocharset=ascii "$disk" /mnt || { dmesg | tail -20; exit 1; }
 if rufus-linux write /test.img "$disk" --erase --diskseq "$num"; then exit 1; fi
 if rufus-linux write /test.img "$disk" --dry-run; then exit 1; fi
 umount /mnt

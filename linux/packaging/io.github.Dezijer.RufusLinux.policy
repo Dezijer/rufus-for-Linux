@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Rufus for Linux</vendor>
+  <vendor_url>https://github.com/Dezijer/rufus-for-Linux-</vendor_url>
+  <action id="io.github.Dezijer.RufusLinux.disk">
+    <description>Access a USB disk</description>
+    <description xml:lang="ru">Доступ к USB-накопителю</description>
+    <message>Administrator authentication is required for USB disk access. A write or capacity test destroys existing data.</message>
+    <message xml:lang="ru">Для доступа к USB нужны права администратора. Запись и тест ёмкости уничтожают данные.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/rufus-linux</annotate>
+  </action>
+</policyconfig>

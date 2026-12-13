@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Check every published container against its original musl executable.
+set -euo pipefail
+dist=$(realpath "${1:-target/dist}")
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+(cd "$dist" && sha256sum -c SHA256SUMS && bash -n PKGBUILD)
+mkdir "$work/db"
+rpmkeys --dbpath "$work/db" --checksig "$dist"/*.rpm
+for arch in x86_64 aarch64; do
+    if [[ "$arch" == x86_64 ]]; then deb=amd64; else deb=arm64; fi
+    bin=$(realpath "target/$arch-unknown-linux-musl/release/rufus-linux")
+    mkdir -p "$work/$arch"/{deb,rpm,archive}
+    dpkg-deb -x "$dist"/*_"$deb".deb "$work/$arch/deb"
+    (cd "$work/$arch/rpm" && rpm2cpio "$dist"/*."$arch".rpm | cpio --quiet -idm)
+    tar -xzf "$dist"/*-"$arch".tar.gz --strip-components=1 -C "$work/$arch/archive"
+    offset=$(python3 - "$dist"/*-"$arch".AppImage <<'PY'
+import sys
+from pathlib import Path
+data=Path(sys.argv[1]).read_bytes()
+assert data[8:11]==b'AI\x02'
+for i in range(0,len(data),4096):
+    if data[i:i+4]==b'hsqs':
+        print(i)
+        break
+else:
+    print(data.rindex(b'hsqs'))
+PY
+)
+    unsquashfs -no-progress -offset "$offset" -d "$work/$arch/squashfs" "$dist"/*-"$arch".AppImage >/dev/null
+    for layout in deb rpm archive squashfs; do
+        cmp "$bin" "$work/$arch/$layout/usr/bin/rufus-linux"
+    done
+    if [[ "$arch" == "$(uname -m)" ]]; then
+        "$dist"/*-"$arch".AppImage --appimage-extract-and-run --version
+    else
+        "qemu-$arch" "$bin" --version
+    fi
+done

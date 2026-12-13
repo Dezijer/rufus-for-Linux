@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import hashlib
 import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -47,15 +48,33 @@ class MediaTests(unittest.TestCase):
         mbr[510:] = b"\x55\xaa"
         mbr[450] = 0x17
         source, output = Path("live.iso"), Path("live.img")
-        source.write_bytes(mbr + bytes(1024 * 1024 - 512))
+        content = mbr + bytes(1024 * 1024 - 512)
+        content[32769:32774] = b"CD001"
+        source.write_bytes(content)
         media.persistence(source, output, 64, "persistence")
         self.assertEqual(output.stat().st_size, 65 * media.MIB)
         with output.open("rb") as f:
             self.assertEqual(f.read(462), mbr[:462])
             f.seek(media.MIB + 1024 + 56)
             self.assertEqual(f.read(2), b"\x53\xef")
-        with self.assertRaises(FileExistsError):
+        with self.assertRaisesRegex(ValueError, "Output already exists"):
             media.persistence(source, output, 64, "persistence")
+
+    def test_portable_partition_layout(self):
+        # A small synthetic WIM exercises NTFS deployment and the WinPE
+        # handoff without redistributing Microsoft binaries or booting Windows.
+        os.environ["MTOOLSRC"] = "/dev/null"
+        Path("input").mkdir()
+        Path("input/example.txt").write_bytes(b"fixture")
+        Path("files/sources").mkdir(parents=True)
+        Path("files/sources/boot.wim").write_bytes(b"boot")
+        source = Path("files/sources/install.wim")
+        media.run("wimlib-imagex", "capture", "input", source, "Test", "--quiet")
+        media.deploy_portable({"sources/boot.wim":Path("files/sources/boot.wim")}, source, 1, 1153)
+        script = subprocess.check_output(["mtype", "-i", "windows.img@@1048576", "::/Finalize.cmd"])
+        self.assertIn(b"bcdboot", script)
+        self.assertEqual(subprocess.check_output(["ntfscat", "volume", "/example.txt"]), b"fixture")
+        self.assertEqual(media.DISK.stat().st_size, 1153 * media.MIB)
 
     def test_no_output_for_invalid_media(self):
         media.ROOT.mkdir()

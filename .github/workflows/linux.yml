@@ -74,7 +74,7 @@ jobs:
         if: runner.arch == 'X64'
         run: |
           sudo apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio dosfstools linux-image-generic zstd
-          kernel=$(find /boot -name 'vmlinuz-*-generic' | sort -V | tail -1)
+          kernel=$(find /boot -maxdepth 1 -name 'vmlinuz-*-generic' | sort -V | tail -1)
           sudo install -m 0644 "$kernel" "$RUNNER_TEMP/kernel"
           KERNEL="$RUNNER_TEMP/kernel" KERNEL_VERSION="${kernel##*/vmlinuz-}" tests/qemu
 

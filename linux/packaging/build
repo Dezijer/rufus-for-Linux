@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Run from linux/. All files are staged without elevated permissions.
+set -euo pipefail
+umask 022
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+out=$(realpath -m "${1:-target/dist}")
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+for arch in x86_64 aarch64; do
+    case "$arch" in
+        x86_64) deb=amd64; digest=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46 ;;
+        aarch64) deb=arm64; digest=9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900 ;;
+    esac
+    name=rufus-linux-$version-$arch
+    dir=$work/$name
+    usr=$dir/usr
+    install -Dm755 "target/$arch-unknown-linux-musl/release/rufus-linux" "$usr/bin/rufus-linux"
+    install -Dm644 ../res/icons/rufus-256.png "$usr/share/icons/hicolor/256x256/apps/rufus-linux.png"
+    install -Dm644 packaging/io.github.Dezijer.RufusLinux.desktop -t "$usr/share/applications"
+    install -Dm644 packaging/io.github.Dezijer.RufusLinux.policy -t "$usr/share/polkit-1/actions"
+    install -Dm644 ../LICENSE.txt -t "$usr/share/licenses/rufus-linux"
+    install -Dm644 README.md ../README.ru.md ../res/uefi/readme.txt -t "$usr/share/doc/rufus-linux"
+    tar -C "$work" --sort=name --owner=0 --group=0 --mtime=@0 -czf "$out/$name.tar.gz" "$name"
+
+    mkdir -p "$dir/DEBIAN"
+    cat > "$dir/DEBIAN/control" <<EOF
+Package: rufus-linux
+Version: $version
+Architecture: $deb
+Section: utils
+Priority: optional
+Maintainer: Rufus for Linux <146595411+Dezijer@users.noreply.github.com>
+Homepage: https://github.com/Dezijer/rufus-for-Linux-
+Depends: python3 (>= 3.11), python3-tk, pkexec
+Recommends: python3-pycdlib, mtools, wimtools, fdisk, ntfs-3g, e2fsprogs
+Description: USB image writer and Windows installer builder for Linux
+ Includes an experimental desktop and a command-line application.
+EOF
+    dpkg-deb --root-owner-group --build "$dir" "$out/rufus-linux_${version}_$deb.deb"
+    rm -r -- "$dir/DEBIAN"
+    build=$work/rpm-$arch
+    mkdir -p "$build"/{SOURCES,BUILD,BUILDROOT,RPMS,SPECS,SRPMS}
+    tar -C "$dir" --owner=0 --group=0 -cf "$build/SOURCES/rufus-tree.tar" usr
+    rpmbuild -bb --target "$arch" --define "_topdir $build" --define "_tmppath $build" --define "_dbpath $build/db" packaging/rufus-linux.spec
+    cp "$build"/RPMS/"$arch"/*.rpm "$out/"
+    runtime=runtime-$arch
+    if [[ -n ${RUNTIME_DIR:-} ]]; then
+        cp "$RUNTIME_DIR/$runtime" "$work/$runtime"
+    else
+        curl -fLsS --proto '=https' "https://github.com/AppImage/type2-runtime/releases/download/continuous/$runtime" -o "$work/$runtime"
+    fi
+    echo "$digest  $work/$runtime" | sha256sum -c -
+    install -m755 packaging/AppRun "$dir/AppRun"
+    cp "$usr"/share/applications/*.desktop "$dir/"
+    cp "$usr/share/icons/hicolor/256x256/apps/rufus-linux.png" "$dir/"
+    ln -s rufus-linux.png "$dir/.DirIcon"
+    mksquashfs "$dir" "$work/$arch.squashfs" -noappend -all-root -no-xattrs -comp gzip -no-progress
+    cat "$work/$runtime" "$work/$arch.squashfs" > "$out/$name.AppImage"
+    chmod 755 "$out/$name.AppImage"
+done
+x64=$(sha256sum "$out/rufus-linux-$version-x86_64.tar.gz" | cut -d' ' -f1)
+arm=$(sha256sum "$out/rufus-linux-$version-aarch64.tar.gz" | cut -d' ' -f1)
+sed -e "s/@X64@/$x64/g" -e "s/@ARM64@/$arm/g" packaging/PKGBUILD.in >"$out/PKGBUILD"
+(cd "$out" && sha256sum PKGBUILD rufus-linux-* rufus-linux_* > SHA256SUMS)

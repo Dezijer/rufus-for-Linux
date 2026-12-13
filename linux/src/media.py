@@ -83,7 +83,7 @@ def extract(source, flags):
         extra += 2 * total + 512 * MIB
     elif any(n >= 2**32 for _, _, n in entries):
         extra += total
-    space(".", total + extra + len(seen) * 8192)
+    space(ROOT, total + extra + len(seen) * 8192)
     for path, dest, length in entries:
         dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with dest.open("xb") as output:
@@ -172,9 +172,12 @@ def ntfs(gpt):
 
 
 def persistence(source, output, mib, label):
+    require(not os.path.lexists(output), "Output already exists")
     require(source.is_file() and 64 <= mib <= 1024 * 1024, "Invalid source or persistence size")
     with source.open("rb") as f:
         mbr = f.read(512)
+        f.seek(16 * 2048 + 1)
+        require(f.read(5) == b"CD001", "Missing ISO 9660 descriptor")
     require(mbr[510:] == b"\x55\xaa", "Expected an MBR hybrid ISO")
     slots = [mbr[i:i+16] for i in range(446, 510, 16)]
     require(not any(slot[4] == 0xee for slot in slots), "GPT hybrid images are unsupported")
@@ -214,9 +217,14 @@ def portable(index, gib):
     require(source is not None, "Windows To Go requires install.wim or install.esd")
     run("wimlib-imagex", "info", source, str(index))
     space(".", (2 * gib + 1) * 1024 * MIB)
+    deploy_portable(files, source, index, gib * 1024)
+
+
+def deploy_portable(files, source, index, size_mib):
     boot = max(1024, files["sources/boot.wim"].stat().st_size // MIB + 256)
     sectors = boot * 2048
-    windows = gib * 1024 * MIB - (boot + 1) * MIB
+    windows = (size_mib - boot - 1) * MIB
+    require(windows >= 128 * MIB, "Windows partition too small")
     format_ntfs(windows, 2048 + sectors)
     run("wimlib-imagex", "apply", source, str(index), "volume")
     marker = "WTG-" + uuid.uuid4().hex
@@ -298,6 +306,25 @@ def main():
     os.environ["MTOOLSRC"] = "/dev/null"
     action, *args = sys.argv[1:]
     if action == "extract":
+        # Use a separate mount and network namespace when the host enables
+        # unprivileged user namespaces. Never retry a failed extraction outside it.
+        sandbox = shutil.which("bwrap")
+        if sandbox and subprocess.run([sandbox, "--unshare-all", "--ro-bind", "/usr", "/usr",
+                                      "--ro-bind", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
+                                      "--", "/usr/bin/true"], stderr=subprocess.DEVNULL).returncode == 0:
+            cmd = [sandbox, "--die-with-parent", "--unshare-all", "--new-session",
+                   "--ro-bind", "/usr", "/usr", "--ro-bind", "/lib", "/lib",
+                   "--ro-bind-try", "/lib64", "/lib64", "--dev", "/dev", "--proc", "/proc",
+                   "--ro-bind", args[0], "/source.iso", "--bind", str(ROOT.absolute()), "/out/files",
+                   "--chdir", "/out"]
+            if sys.prefix != sys.base_prefix:
+                cmd.extend(["--ro-bind", sys.prefix, sys.prefix])
+            # The parent CLI embeds this script with python -c.
+            code = sys.orig_argv[sys.orig_argv.index("-c") + 1]
+            os.execv(sandbox, cmd + ["--", sys.executable, "-P", "-B", "-c", code, "isolated", "/source.iso", *args[1:]])
+        print("Namespace isolation unavailable. Using bounded, path-checked extraction as a regular user.", file=sys.stderr)
+        extract(Path(args[0]), args[1:])
+    elif action == "isolated":
         extract(Path(args[0]), args[1:])
     elif action == "gpt":
         partition(int(args[0]), True)
