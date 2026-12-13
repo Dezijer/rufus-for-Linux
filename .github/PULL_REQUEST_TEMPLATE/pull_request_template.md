@@ -1,13 +1,13 @@
-<!--
-Please do not create an unsolicited Pull Requests for a translation update.
-See https://github.com/pbatard/rufus/wiki/FAQ#user-content-Why_dont_you_accept_unsolicited_translation_updates.
--->
+<!-- For Linux changes, check that the base is Dezijer/rufus-for-Linux- on master. -->
 
-**Description**
-What does this PR do? Fixes #...
+## Changes
 
-**Steps to test/validate behaviour**
-Information for the reviewers how to approach the proposed changes
+Describe the user-visible problem, the fix and any compatibility changes.
+
+## Verification
+
+List commands and results. Distinguish synthetic image tests from checks
+on physical drives. Describe any untested hardware or firmware scenarios.
 
 **Statement**
 - [ ] I declare to take responsibility for the contribution
