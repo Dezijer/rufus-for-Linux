@@ -1,6 +1,9 @@
 [package]
 name = "rufus-linux"
 version = "0.1.0"
+description = "Write raw images and prepare Windows UEFI installer media on Linux"
+repository = "https://github.com/Dezijer/rufus-for-Linux-"
+readme = "README.md"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"

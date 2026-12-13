@@ -6,11 +6,12 @@
 ))]
 
 mod device;
+mod staging;
 mod windows;
 
 use std::env;
-use std::ffi::OsStr;
-use std::fs::OpenOptions;
+use std::ffi::OsString;
+use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
@@ -19,11 +20,15 @@ use std::process::ExitCode;
 const USAGE: &str = "Usage:
   rufus-linux list
   rufus-linux windows-image WINDOWS_ISO OUTPUT_IMG
-  rufus-linux write IMAGE DEVICE --erase
+  rufus-linux write IMAGE DEVICE (--dry-run | --erase) [--diskseq N]
+  rufus-linux --help | --version
 
-Prepare Windows UEFI installer media as a disk image, or write an image
-to an unmounted removable USB disk.
-The write command overwrites data on the selected disk.";
+Use windows-image as a regular user to prepare a Windows UEFI disk image.
+For write, select a whole removable USB disk and unmount all its partitions.
+
+  --dry-run     Check the target and capacity without writing to the disk.
+  --erase       Overwrite data on the selected disk and verify the result.
+  --diskseq N   Require the disk sequence number shown by list.";
 const BUFFER_SIZE: usize = 1024 * 1024;
 
 fn main() -> ExitCode {
@@ -37,44 +42,96 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[std::ffi::OsString]) -> io::Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WriteMode {
+    DryRun,
+    Erase,
+}
+
+fn run(args: &[OsString]) -> io::Result<()> {
     match args {
         [command] if command == "list" => device::list(),
         [command] if command == "--help" || command == "-h" => {
             println!("{USAGE}");
             Ok(())
         }
+        [command] if command == "--version" || command == "-V" => {
+            println!("rufus-linux {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         [command, iso, output] if command == "windows-image" => {
             windows::build_image(Path::new(iso), Path::new(output))
         }
-        [command, image, disk, flag] if command == "write" && flag == "--erase" => {
-            write_image(image, disk)
+        [command, image, disk, flag, options @ ..] if command == "write" => {
+            let mode = match flag.to_str() {
+                Some("--dry-run") => WriteMode::DryRun,
+                Some("--erase") => WriteMode::Erase,
+                _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, USAGE)),
+            };
+            let sequence = match options {
+                [] => None,
+                [option, value] if option == "--diskseq" => Some(
+                    value
+                        .to_str()
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .filter(|&n| n > 0)
+                        .ok_or_else(|| {
+                            io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                "--diskseq requires a positive integer",
+                            )
+                        })?,
+                ),
+                _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, USAGE)),
+            };
+            write_image(Path::new(image), Path::new(disk), mode, sequence)
         }
         _ => Err(io::Error::new(io::ErrorKind::InvalidInput, USAGE)),
     }
 }
 
-fn write_image(image: &OsStr, disk: &OsStr) -> io::Result<()> {
-    let mut image = OpenOptions::new()
+fn write_image(path: &Path, disk: &Path, mode: WriteMode, sequence: Option<u64>) -> io::Result<()> {
+    let image = OpenOptions::new()
         .read(true)
         .custom_flags(device::O_NONBLOCK)
-        .open(image)?;
+        .open(path)
+        .map_err(|err| {
+            io::Error::new(err.kind(), format!("cannot open {}: {err}", path.display()))
+        })?;
     let input = image.metadata()?;
-    let length = input.len();
-    if !input.is_file() || length == 0 {
+    if !input.is_file() || input.len() == 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "the image must be a nonempty regular file",
         ));
     }
 
-    let (mut disk, capacity) = device::open_exclusive(Path::new(disk))?;
+    let target = device::open_exclusive(disk, mode, sequence)?;
+    eprintln!("Target: {}\t{}", disk.display(), target.description);
+    transfer(image, input, target, mode)
+}
+
+fn transfer(
+    mut image: File,
+    input: Metadata,
+    target: device::Target,
+    mode: WriteMode,
+) -> io::Result<()> {
+    let length = input.len();
+    let capacity = target.capacity;
     if length > capacity {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("image is {length} bytes but the disk only has {capacity} bytes"),
         ));
     }
+    windows::check_sector_size(&image, length, target.sector_size)?;
+    if mode == WriteMode::DryRun {
+        println!("Dry run: {length} bytes fit on the selected disk. No data written.");
+        return Ok(());
+    }
+
+    let mut disk = target.file;
     eprintln!("Writing {length} bytes...");
     copy_image(&mut image, &mut disk, length)?;
     disk.sync_all()?;
@@ -182,5 +239,80 @@ mod tests {
         let mut disk = Cursor::new(b"ab");
         let error = verify_image(&mut image, &mut disk, 3).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn requires_exactly_one_mode_and_valid_disk_sequence() {
+        for flags in [
+            "",
+            "--erase --dry-run",
+            "--dry-run --erase",
+            "--erase --yes",
+            "--erase --diskseq",
+            "--erase --diskseq 0",
+            "--dry-run --diskseq -1",
+            "--erase --diskseq 18446744073709551616",
+            "--diskseq 1",
+        ] {
+            let args = format!("write image disk {flags}");
+            let args: Vec<_> = args.split_whitespace().map(OsString::from).collect();
+            assert_eq!(
+                run(&args).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput,
+                "{flags}"
+            );
+        }
+    }
+
+    #[test]
+    fn dry_run_and_insufficient_capacity_leave_target_untouched() -> io::Result<()> {
+        let work = staging::Staging::new(&env::temp_dir())?;
+        let source = work.path().join("source");
+        let disk = work.path().join("disk");
+        std::fs::write(&source, b"image")?;
+        std::fs::write(&disk, b"123456789")?;
+        let simulate = |mode, capacity| {
+            let image = File::open(&source)?;
+            let input = image.metadata()?;
+            let target = device::Target {
+                file: OpenOptions::new()
+                    .read(true)
+                    .write(mode == WriteMode::Erase)
+                    .open(&disk)?,
+                capacity,
+                sector_size: 512,
+                description: String::new(),
+            };
+            transfer(image, input, target, mode)
+        };
+        simulate(WriteMode::DryRun, 9)?;
+        for mode in [WriteMode::DryRun, WriteMode::Erase] {
+            assert_eq!(
+                simulate(mode, 4).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+        assert_eq!(std::fs::read(&disk)?, b"123456789");
+        simulate(WriteMode::Erase, 9)?;
+        assert_eq!(std::fs::read(disk)?, b"image6789");
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_empty_images_and_regular_file_targets() -> io::Result<()> {
+        let work = staging::Staging::new(&env::temp_dir())?;
+        let source = work.path().join("source");
+        let disk = work.path().join("disk");
+        std::fs::write(&source, b"")?;
+        std::fs::write(&disk, b"unchanged")?;
+        let error = write_image(&source, &disk, WriteMode::Erase, None).unwrap_err();
+        assert!(error.to_string().contains("nonempty"));
+        std::fs::write(&source, b"image")?;
+        for mode in [WriteMode::DryRun, WriteMode::Erase] {
+            let error = write_image(&source, &disk, mode, Some(27)).unwrap_err();
+            assert!(error.to_string().contains("block device"));
+        }
+        assert_eq!(std::fs::read(disk)?, b"unchanged");
+        Ok(())
     }
 }
