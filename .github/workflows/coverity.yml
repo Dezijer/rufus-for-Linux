@@ -4,6 +4,8 @@ on:
   push:
     branches: [master]
     paths-ignore:
+      - 'linux/**'
+      - '.github/workflows/linux.yml'
       - '.github/ISSUE_TEMPLATE/**'
       - '.gitignore'
       - '.gitattributes'
@@ -27,6 +29,8 @@ env:
 
 jobs:
   Coverity-Build:
+    # The project and submission address below belong to upstream.
+    if: github.repository == 'pbatard/rufus'
     runs-on: windows-latest
 
     steps:
