@@ -24,6 +24,7 @@ struct Device {
     sequence: u64,
     sysfs: PathBuf,
     sector_size: u64,
+    fixed: bool,
 }
 
 impl Device {
@@ -37,8 +38,9 @@ impl Device {
             .join(" ");
         // Device-supplied strings must not send control codes to the terminal.
         let model = model.escape_default();
+        let label = if self.fixed { "[FIXED USB] " } else { "" };
         format!(
-            "{bytes} bytes\t{} B/sector\tdiskseq={}\t{model}",
+            "{bytes} bytes\t{} B/sector\tdiskseq={}\t{label}{model}",
             self.sector_size, self.sequence
         )
     }
@@ -54,12 +56,12 @@ impl Device {
     }
 }
 
-pub fn list() -> io::Result<()> {
+pub fn list(allow_fixed: bool) -> io::Result<()> {
     let mut devices = Vec::new();
     for entry in fs::read_dir("/sys/block")? {
         let entry = entry?;
         let path = Path::new("/dev").join(entry.file_name());
-        if let Ok(device) = identify(&path) {
+        if let Ok(device) = identify(&path, allow_fixed) {
             // sysfs reports capacity in 512-byte units even on 4Kn disks.
             let Ok(sectors) = read_number(&device.sysfs.join("size")) else {
                 continue; // The drive may have disappeared during enumeration.
@@ -70,6 +72,15 @@ pub fn list() -> io::Result<()> {
         }
     }
     devices.sort_unstable();
+    if crate::operation::JSON.load(std::sync::atomic::Ordering::Relaxed) {
+        for (path, description) in devices {
+            println!(
+                "{}",
+                serde_json::json!({"event":"device","path":path,"description":description})
+            );
+        }
+        return Ok(());
+    }
     if devices.is_empty() {
         println!("No writable removable USB disks found.");
     }
@@ -86,8 +97,19 @@ pub struct Target {
     pub description: String,
 }
 
-pub fn open_exclusive(path: &Path, mode: WriteMode, sequence: Option<u64>) -> io::Result<Target> {
-    let device = identify(path).map_err(|err| {
+pub fn open_exclusive(
+    path: &Path,
+    mode: WriteMode,
+    sequence: Option<u64>,
+    allow_fixed: bool,
+) -> io::Result<Target> {
+    if allow_fixed && sequence.is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--allow-fixed-usb requires --diskseq N",
+        ));
+    }
+    let device = identify(path, allow_fixed).map_err(|err| {
         io::Error::new(
             err.kind(),
             format!("cannot identify {}: {err}", path.display()),
@@ -127,7 +149,7 @@ pub fn open_exclusive(path: &Path, mode: WriteMode, sequence: Option<u64>) -> io
     })
 }
 
-fn identify(path: &Path) -> io::Result<Device> {
+fn identify(path: &Path, allow_fixed: bool) -> io::Result<Device> {
     let metadata = fs::metadata(path)?;
     if !metadata.file_type().is_block_device() {
         return Err(io::Error::new(
@@ -141,10 +163,10 @@ fn identify(path: &Path) -> io::Result<Device> {
     let major = ((device >> 8) & 0xfff) | ((device >> 32) & 0xffff_f000);
     let minor = (device & 0xff) | ((device >> 12) & 0xffff_ff00);
     let sysfs = fs::canonicalize(format!("/sys/dev/block/{major}:{minor}"))?;
-    inspect(device, sysfs)
+    inspect(device, sysfs, allow_fixed)
 }
 
-fn inspect(id: u64, sysfs: PathBuf) -> io::Result<Device> {
+fn inspect(id: u64, sysfs: PathBuf, allow_fixed: bool) -> io::Result<Device> {
     if sysfs.join("partition").try_exists()? {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -158,8 +180,9 @@ fn inspect(id: u64, sysfs: PathBuf) -> io::Result<Device> {
         fs::read_link(ancestor.join("subsystem"))
             .is_ok_and(|subsystem| subsystem.file_name() == Some("usb".as_ref()))
     });
+    let removable = read_number(&sysfs.join("removable"))?;
     if !is_usb
-        || read_number(&sysfs.join("removable"))? != 1
+        || !matches!((removable, allow_fixed), (1, _) | (0, true))
         || read_number(&sysfs.join("ro"))? != 0
     {
         return Err(io::Error::new(
@@ -169,11 +192,13 @@ fn inspect(id: u64, sysfs: PathBuf) -> io::Result<Device> {
     }
 
     let sector_size = read_number(&sysfs.join("queue/logical_block_size"))?;
+    let fixed = removable == 0;
     Ok(Device {
         id,
         sequence,
         sysfs,
         sector_size,
+        fixed,
     })
 }
 
@@ -212,7 +237,7 @@ mod tests {
         fs::write(path.join("removable"), "1")?;
         fs::write(path.join("ro"), "0")?;
         fs::write(path.join("device/model"), "Flash\x1b[1m\n")?;
-        let probe = || inspect(1, path.clone());
+        let probe = || inspect(1, path.clone(), false);
         assert!(probe().is_err(), "a non-USB disk must be rejected");
         symlink("/sys/bus/usb", work.path().join("subsystem"))?;
         let device = probe()?;

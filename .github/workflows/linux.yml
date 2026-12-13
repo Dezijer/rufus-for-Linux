@@ -5,11 +5,15 @@ on:
     branches: [master]
     paths:
       - 'linux/**'
+      - 'src/ms-sys/inc/**'
+      - 'res/uefi/uefi-ntfs.img'
       - '.github/workflows/linux.yml'
   pull_request:
     branches: [master]
     paths:
       - 'linux/**'
+      - 'src/ms-sys/inc/**'
+      - 'res/uefi/uefi-ntfs.img'
       - '.github/workflows/linux.yml'
   workflow_dispatch:
 
@@ -36,13 +40,18 @@ jobs:
       - name: Install image tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends 7zip genisoimage mtools wimtools
+          sudo apt-get install -y --no-install-recommends genisoimage mtools wimtools python3-pycdlib python3-tk xauth xvfb fdisk ntfs-3g e2fsprogs
       - name: Set up Rust
         run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
       - name: Check formatting and lints
         run: |
           cargo +stable fmt --check
           cargo +stable clippy --all-targets --locked -- -D warnings
+      - name: Rust safety lints
+        run: |
+          cargo +stable clippy --locked --all-targets -- \
+            -D clippy::undocumented_unsafe_blocks -D clippy::cast_ptr_alignment \
+            -D clippy::uninit_vec -D clippy::mem_forget -D unsafe_op_in_unsafe_fn
       - name: Test with synthetic media
         run: cargo +stable test --locked -- --include-ignored
       - name: Build and check the CLI
@@ -50,6 +59,24 @@ jobs:
           cargo +stable build --release --locked
           target/release/rufus-linux --version
           target/release/rufus-linux --help
+
+      - name: Exercise media tools and the desktop
+        run: |
+          python3 tests/media_test.py
+          xvfb-run -a python3 tests/desktop.py
+      - name: Save the tested executable
+        uses: actions/upload-artifact@v7
+        with:
+          name: rufus-linux-${{ runner.arch }}
+          path: linux/target/release/rufus-linux
+          if-no-files-found: error
+      - name: Boot Linux and exercise file-backed USB drives
+        if: runner.arch == 'X64'
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio dosfstools linux-image-generic zstd
+          kernel=$(find /boot -name 'vmlinuz-*-generic' | sort -V | tail -1)
+          sudo install -m 0644 "$kernel" "$RUNNER_TEMP/kernel"
+          KERNEL="$RUNNER_TEMP/kernel" KERNEL_VERSION="${kernel##*/vmlinuz-}" tests/qemu
 
   minimum-rust:
     name: Minimum Rust version

@@ -2,6 +2,7 @@
 
 use crate::staging::Staging;
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
@@ -15,7 +16,34 @@ const CLUSTER_BYTES: u64 = SECTOR_BYTES * CLUSTER_SECTORS;
 const MAX_FAT_FILE: u64 = u32::MAX as u64;
 const MIB: u64 = 1024 * 1024;
 
-pub fn build_image(iso: &Path, output: &Path) -> io::Result<()> {
+fn media(action: &str) -> Command {
+    let mut cmd = Command::new("python3");
+    cmd.args(["-B", "-P", "-c", include_str!("media.py"), action]);
+    cmd
+}
+
+pub fn helper(action: &str, args: &[OsString]) -> io::Result<()> {
+    let mut cmd = media(action);
+    cmd.args(args);
+    run(cmd)
+}
+
+pub fn build_image(iso: &Path, output: &Path, flags: &[OsString]) -> io::Result<()> {
+    let has = |name: &str| flags.iter().any(|f| f == name);
+    let portable = matches!(flags,[option,_,_] if option=="--to-go");
+    if !portable
+        && (flags.iter().any(|arg| {
+            !matches!(
+                arg.to_str(),
+                Some("--gpt" | "--ntfs" | "--bios" | "--oobe" | "--relax-win11")
+            )
+        }) || has("--bios") && (has("--gpt") || has("--ntfs")))
+    {
+        return Err(invalid(
+            "invalid Windows options. Legacy BIOS requires MBR and FAT32",
+        ));
+    }
+    let ntfs = has("--ntfs");
     let iso = iso.canonicalize().map_err(|err| {
         io::Error::new(
             err.kind(),
@@ -46,26 +74,10 @@ pub fn build_image(iso: &Path, output: &Path) -> io::Result<()> {
     let files = staging.path().join("files");
     fs::create_dir(&files)?;
 
-    eprintln!("Extracting Windows ISO...");
-    let extract = |exe| {
-        let mut command = Command::new(exe);
-        command
-            .current_dir(staging.path())
-            .args(["x", "-y", "-bd", "-bso0", "-bsp0", "-spd", "-ofiles", "--"])
-            .arg(&iso);
-        command
-    };
-    match run(extract("7z")) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            run(extract("7zz")).map_err(|err| match err.kind() {
-                io::ErrorKind::NotFound => {
-                    io::Error::new(err.kind(), "install 7-Zip (7z or 7zz) to extract the ISO")
-                }
-                _ => err,
-            })?;
-        }
-        result => result?,
-    }
+    eprintln!("Validating and extracting Windows ISO...");
+    let mut unpack = media("extract");
+    unpack.current_dir(staging.path()).arg(&iso).args(flags);
+    run(unpack)?;
 
     // Reject symbolic links and case-insensitive naming collisions before giving
     // paths to wimlib or mtools.
@@ -73,25 +85,35 @@ pub fn build_image(iso: &Path, output: &Path) -> io::Result<()> {
     let efi = child(&files, "efi")?;
     let boot = child(&efi, "boot")?;
     let loaders = ["bootx64.efi", "bootaa64.efi"];
-    if !loaders.iter().any(|name| file_named(&boot, name).is_ok()) {
+    if !loaders.iter().any(|name| {
+        file_named(&boot, name)
+            .and_then(|p| check_magic(&p, b"MZ"))
+            .is_ok()
+    }) {
         return Err(invalid("ISO needs an x64 or ARM64 UEFI fallback loader"));
     }
     let microsoft = child(&efi, "microsoft")?;
-    file_named(&child(&microsoft, "boot")?, "bcd")?;
+    check_magic(&file_named(&child(&microsoft, "boot")?, "bcd")?, b"regf")?;
     let sources = child(&files, "sources")?;
-    file_named(&sources, "boot.wim")?;
-    file_named(&files, "setup.exe")?;
+    check_magic(&file_named(&sources, "boot.wim")?, b"MSWIM\0\0\0")?;
+    check_magic(&file_named(&files, "setup.exe")?, b"MZ")?;
+    if portable || has("--bios") {
+        check_magic(&file_named(&boot, "bootx64.efi")?, b"MZ")?;
+        file_named(&files, "bootmgr")?;
+        file_named(&child(&files, "boot")?, "bcd")?;
+    }
     if let Some(wim) = find_child(&sources, "install.wim")? {
         let metadata = wim.metadata()?;
         if !metadata.is_file() || metadata.len() == 0 {
             return Err(invalid("install.wim must be a nonempty regular file"));
         }
-        if metadata.len() > MAX_FAT_FILE {
+        check_magic(&wim, b"MSWIM\0\0\0")?;
+        if metadata.len() > MAX_FAT_FILE && !ntfs && !portable {
             eprintln!("Splitting install.wim into FAT32-compatible files...");
             split_wim(&sources, &wim, "3800")?;
         }
     } else if find_child(&sources, "install.esd")?.is_some() {
-        file_named(&sources, "install.esd")?;
+        check_magic(&file_named(&sources, "install.esd")?, b"MSWIM\0\0\0")?;
     } else if find_child(&sources, "install.swm")?.is_some() {
         validate_split_wim(&sources)?;
     } else {
@@ -100,55 +122,82 @@ pub fn build_image(iso: &Path, output: &Path) -> io::Result<()> {
         ));
     }
 
-    let contents = allocated_bytes(&files, true)?;
-    let partition_sectors = partition_sectors(contents)?;
     let disk = staging.path().join("windows.img");
-    let mut file = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(&disk)?;
-    file.set_len((u64::from(START_SECTOR) + u64::from(partition_sectors)) * SECTOR_BYTES)?;
-    file.write_all(&partition_table(partition_sectors))?;
-    drop(file);
+    if portable || ntfs {
+        let mut builder = if portable {
+            let mut cmd = media("portable");
+            cmd.args(&flags[1..]);
+            cmd
+        } else {
+            fs::write(
+                staging.path().join("uefi-ntfs.img"),
+                include_bytes!("../../res/uefi/uefi-ntfs.img"),
+            )?;
+            let mut cmd = media("ntfs");
+            cmd.args(flags);
+            cmd
+        };
+        builder.current_dir(staging.path());
+        run(builder)?;
+    } else {
+        let contents = allocated_bytes(&files, true)?;
+        let partition_sectors = partition_sectors(contents)?;
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&disk)?;
+        file.set_len((u64::from(START_SECTOR) + u64::from(partition_sectors)) * SECTOR_BYTES)?;
+        file.write_all(&partition_table(partition_sectors))?;
+        drop(file);
 
-    eprintln!("Creating an MBR disk with one FAT32 partition...");
-    let offset = u64::from(START_SECTOR) * SECTOR_BYTES;
-    // mtools interprets the first @@ as an offset, even in a directory name.
-    // Keep the user's output path out of the mtools drive specification.
-    let drive = format!("windows.img@@{offset}");
-    let mut format = Command::new("mformat");
-    format
-        .current_dir(staging.path())
-        .env("MTOOLSRC", "/dev/null")
-        .args(["-i"])
-        .arg(&drive)
-        .args([
-            "-F",
-            "-v",
-            "WINSETUP",
-            "-c",
-            &CLUSTER_SECTORS.to_string(),
-            "-H",
-            &START_SECTOR.to_string(),
-            "-T",
-            &partition_sectors.to_string(),
-            "::",
-        ]);
-    run(format)?;
+        if has("--gpt") {
+            let mut gpt = media("gpt");
+            gpt.current_dir(staging.path())
+                .arg(partition_sectors.to_string());
+            run(gpt)?;
+        }
+        eprintln!("Creating FAT32 installer partition...");
+        let offset = u64::from(START_SECTOR) * SECTOR_BYTES;
+        // mtools interprets the first @@ as an offset, even in a directory name.
+        // Keep the user's output path out of the mtools drive specification.
+        let drive = format!("windows.img@@{offset}");
+        let mut format = Command::new("mformat");
+        format
+            .current_dir(staging.path())
+            .env("MTOOLSRC", "/dev/null")
+            .args(["-i"])
+            .arg(&drive)
+            .args([
+                "-F",
+                "-v",
+                "WINSETUP",
+                "-c",
+                &CLUSTER_SECTORS.to_string(),
+                "-H",
+                &START_SECTOR.to_string(),
+                "-T",
+                &partition_sectors.to_string(),
+                "::",
+            ]);
+        run(format)?;
 
-    eprintln!("Copying Windows Setup files...");
-    let mut copy = Command::new("mcopy");
-    copy.current_dir(staging.path())
-        .env("MTOOLSRC", "/dev/null")
-        .args(["-i"])
-        .arg(&drive)
-        .arg("-s");
-    for entry in fs::read_dir(files)? {
-        copy.arg(Path::new("files").join(entry?.file_name()));
+        eprintln!("Copying Windows Setup files...");
+        let mut copy = Command::new("mcopy");
+        copy.current_dir(staging.path())
+            .env("MTOOLSRC", "/dev/null")
+            .args(["-i"])
+            .arg(&drive)
+            .arg("-s");
+        for entry in fs::read_dir(files)? {
+            copy.arg(Path::new("files").join(entry?.file_name()));
+        }
+        copy.arg("::/");
+        run(copy)?;
+        if has("--bios") {
+            install_bios(&disk, offset)?;
+        }
     }
-    copy.arg("::/");
-    run(copy)?;
 
     OpenOptions::new().write(true).open(&disk)?.sync_all()?;
     fs::hard_link(&disk, &output).map_err(|err| {
@@ -158,6 +207,46 @@ pub fn build_image(iso: &Path, output: &Path) -> io::Result<()> {
         )
     })?;
     println!("Windows UEFI disk image ready: {}", output.display());
+    Ok(())
+}
+
+fn check_magic(path: &Path, magic: &[u8]) -> io::Result<()> {
+    let mut record = vec![0; magic.len()];
+    File::open(path)?.read_exact(&mut record)?;
+    if record != magic {
+        return Err(invalid(format!(
+            "invalid Windows file signature: {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn install_bios(path: &Path, offset: u64) -> io::Result<()> {
+    let disk = OpenOptions::new().write(true).open(path)?;
+    let code = include_bytes!(concat!(env!("OUT_DIR"), "/mbr_win7"));
+    disk.write_all_at(code, 0)?;
+    disk.write_all_at(&[0x80], 446)?;
+    for (at, data) in [
+        (
+            0,
+            &include_bytes!(concat!(env!("OUT_DIR"), "/br_fat32_0x0"))[..],
+        ),
+        (
+            0x52,
+            &include_bytes!(concat!(env!("OUT_DIR"), "/br_fat32pe_0x52"))[..],
+        ),
+        (
+            0x3f0,
+            &include_bytes!(concat!(env!("OUT_DIR"), "/br_fat32pe_0x3f0"))[..],
+        ),
+        (
+            0x1800,
+            &include_bytes!(concat!(env!("OUT_DIR"), "/br_fat32pe_0x1800"))[..],
+        ),
+    ] {
+        disk.write_all_at(data, offset + at)?;
+    }
     Ok(())
 }
 
@@ -334,7 +423,12 @@ pub fn check_sector_size(image: &File, length: u64, sector_size: u64) -> io::Res
     };
     let mut mbr = [0; SECTOR_BYTES as usize];
     image.read_exact_at(&mut mbr, 0)?;
-    if mbr == partition_table(sectors) {
+    if mbr == partition_table(sectors)
+        || (mbr[510..] == [0x55, 0xaa]
+            && matches!(mbr[450], 0x0c | 0x07 | 0xee)
+            && (mbr[454..458] == START_SECTOR.to_le_bytes()
+                || (mbr[450] == 0xee && mbr[454..458] == 1u32.to_le_bytes())))
+    {
         return Err(invalid(format!(
             "this Windows installer requires 512-byte logical sectors, but the drive uses {sector_size} bytes"
         )));
@@ -450,7 +544,7 @@ mod tests {
         fs::write(&iso, b"input")?;
         std::os::unix::fs::symlink("missing", &output)?;
         for path in [&iso, &output] {
-            let err = build_image(&iso, path).unwrap_err();
+            let err = build_image(&iso, path, &[]).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         }
         assert_eq!(fs::read(&iso)?, b"input");
@@ -474,7 +568,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires genisoimage, 7-Zip and mtools"]
+    #[ignore = "requires genisoimage, Python with pycdlib and mtools"]
     fn builds_and_reads_a_windows_installer_in_a_path_with_at_signs() -> io::Result<()> {
         let work = Staging::new(&std::env::temp_dir())?;
         let parent = work.path().join("Windows @@ media");
@@ -488,10 +582,20 @@ mod tests {
             "Sources/install.esd",
             "Setup.EXE",
         ];
+        fn fixture(name: &str) -> Vec<u8> {
+            let prefix: &[u8] = if name.ends_with("BCD") {
+                b"regf"
+            } else if name.starts_with("Sources/") {
+                b"MSWIM\0\0\0"
+            } else {
+                b"MZ"
+            };
+            [prefix, name.as_bytes()].concat()
+        }
         for name in entries {
             let path = tree.join(name);
             fs::create_dir_all(path.parent().unwrap())?;
-            fs::write(path, name)?;
+            fs::write(path, fixture(name))?;
         }
         let mut create = Command::new("genisoimage");
         create
@@ -499,7 +603,7 @@ mod tests {
             .arg(&iso)
             .arg(&tree);
         run(create)?;
-        build_image(&iso, &output)?;
+        build_image(&iso, &output, &[])?;
 
         let image = File::open(&output)?;
         let mut mbr = [0; 512];
@@ -522,7 +626,7 @@ mod tests {
                 .arg(format!("::/{name}"))
                 .output()?;
             assert!(read.status.success(), "failed to read {name}");
-            assert_eq!(read.stdout, name.as_bytes());
+            assert_eq!(read.stdout, fixture(name));
         }
         assert_eq!(fs::read_dir(parent)?.count(), 3, "staging area left behind");
         Ok(())

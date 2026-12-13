@@ -1,0 +1,56 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Only run as PID 1 of the isolated, diskless test VM.
+[ "$$" = 1 ] && [ -f /rufus-qemu-fixture ] || exit 1
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+trap 'sync; poweroff -f' EXIT
+set -e
+for module in /mods/*.ko; do insmod "$module"; done
+for i in $(seq 1 20); do [ -e /sys/block/sdb/diskseq ] && break; sleep 1; done
+echo "Guest Linux $(uname -r)"
+rufus-linux list
+for path in /sys/block/sd*; do
+    dev=/dev/${path##*/}
+    [ "$(cat "$path/size")" = 65536 ]
+    if [ "$(cat "$path/removable")" = 1 ]; then
+        disk=$dev
+        num=$(cat "$path/diskseq")
+    else
+        fixed=$dev
+        fixed_seq=$(cat "$path/diskseq")
+    fi
+done
+[ -n "$disk" ] && [ -n "$fixed" ] || exit 1
+if rufus-linux write /test.img "$fixed" --erase --diskseq "$fixed_seq"; then exit 1; fi
+rufus-linux write /test.img "$fixed" --dry-run --diskseq "$fixed_seq" --allow-fixed-usb
+before=$(sha256sum "$disk")
+rufus-linux write /test.img "$disk" --dry-run --diskseq "$num"
+if rufus-linux write /test.img "$disk" --erase --diskseq "$((num+1))"; then exit 1; fi
+[ "$before" = "$(sha256sum "$disk")" ]
+echo "PASS preflight, fixed disks and stale disk sequence"
+mount -t vfat -o ro "$disk" /mnt
+if rufus-linux write /test.img "$disk" --erase --diskseq "$num"; then exit 1; fi
+if rufus-linux write /test.img "$disk" --dry-run; then exit 1; fi
+umount /mnt
+echo "PASS mounted disk refused"
+rufus-linux scan "$disk" --diskseq "$num"
+rufus-linux capacity-test "$fixed" --erase --diskseq "$fixed_seq" --allow-fixed-usb
+echo "PASS read scan and full capacity test"
+# Cancel a write while its first pass is active.
+dd if=/dev/zero of=/large.img bs=1M count=32
+rufus-linux write /large.img "$fixed" --erase --diskseq "$fixed_seq" --allow-fixed-usb 2>/progress &
+pid=$!
+while ! grep -q '^write:' /progress; do kill -0 "$pid" || exit 1; done
+kill -INT "$pid"
+wait "$pid" || [ "$?" = 130 ]
+grep -q 'partial or unverified' /progress
+echo "PASS interrupted write"
+rufus-linux --json write /test.img "$disk" --erase --diskseq "$num" 2>/log
+cat /log
+grep -q '"phase":"verify"' /log
+sync
+echo "VM_CHECK_SUCCESS"
