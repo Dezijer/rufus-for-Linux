@@ -87,7 +87,21 @@ jobs:
         with:
           name: linux-packages
           path: dist
+      - name: Publish the verified 0.2.1 preview
+        if: github.ref == 'refs/heads/release/linux-v0.2.1'
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.package.outputs.tag }}
+        run: |
+          test "$TAG" = linux-v0.2.1
+          sha256sum -c SHA256SUMS
+          gh release create "$TAG" PKGBUILD SHA256SUMS *.rpm *.deb *.AppImage *.tar.gz \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Rufus for Linux 0.2.1 Preview" \
+            --notes "Fixes AppImage GUI startup, bundles Python/Tk, and defaults to English outside Russian locales. Ubuntu 22.04 x86_64 offline X11 smoke test passed. No changes to the USB writing engine."
       - name: Attach to an existing matching preview draft
+        if: github.ref != 'refs/heads/release/linux-v0.2.1'
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,11 +1,10 @@
 # Rufus for Linux
 
-[Download 0.2.0 Preview](https://github.com/Dezijer/rufus-for-Linux-/releases/tag/linux-v0.2.0) · [Русская инструкция](README.ru.md) · [Linux guide](linux/README.md) · [Contributing](CONTRIBUTING.md)
+[Download 0.2.1 Preview](https://github.com/Dezijer/rufus-for-Linux/releases/tag/linux-v0.2.1) · [Русская инструкция](README.ru.md) · [Linux guide](linux/README.md) · [Contributing](CONTRIBUTING.md)
 
 Write bootable USB media from Linux using a desktop app or the command line.
 This community fork of [Rufus](https://github.com/pbatard/rufus) targets x86-64
-and ARM64. The Linux app is experimental. The desktop UI is in Russian and
-the CLI is in English.
+and ARM64. The Linux app is experimental. The desktop defaults to English and uses Russian on Russian locales. The CLI is in English.
 
 ![Linux desktop showing Windows boot options and the destination image picker](linux/docs/desktop.png)
 
@@ -24,12 +23,13 @@ A read-only scan and dry run are available before writing.
 
 ## Get started
 
-[Download the preview](https://github.com/Dezijer/rufus-for-Linux-/releases/tag/linux-v0.2.0)
-for your architecture. Native packages include the desktop launcher and
-Polkit policy. For example, after downloading the x86-64 Debian package, run
+[Download the preview](https://github.com/Dezijer/rufus-for-Linux/releases/tag/linux-v0.2.1)
+for your architecture. The AppImage includes Python and Tk; it still needs
+a compatible Linux graphical session and system tools for optional media operations.
+Native packages include the desktop launcher and Polkit policy. For example, after downloading the x86-64 Debian package, run
 
 ```sh
-sudo apt install ./rufus-linux_0.2.0_amd64.deb
+sudo apt install ./rufus-linux_0.2.1_amd64.deb
 rufus-linux gui
 ```
 

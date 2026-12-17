@@ -32,7 +32,7 @@ Architecture: $deb
 Section: utils
 Priority: optional
 Maintainer: Rufus for Linux <146595411+Dezijer@users.noreply.github.com>
-Homepage: https://github.com/Dezijer/rufus-for-Linux-
+Homepage: https://github.com/Dezijer/rufus-for-Linux
 Depends: python3 (>= 3.11), python3-tk, pkexec
 Recommends: python3-pycdlib, mtools, wimtools, fdisk, ntfs-3g, e2fsprogs
 Description: USB image writer and Windows installer builder for Linux

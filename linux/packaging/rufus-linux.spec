@@ -1,9 +1,9 @@
 Name: rufus-linux
-Version: 0.2.0
+Version: 0.2.1
 Release: 1
 Summary: USB image writer and Windows installer builder for Linux
 License: GPL-3.0-or-later
-URL: https://github.com/Dezijer/rufus-for-Linux-
+URL: https://github.com/Dezijer/rufus-for-Linux
 Source0: rufus-tree.tar
 Requires: python3 >= 3.11
 Requires: python3-tkinter
