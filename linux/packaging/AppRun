@@ -1,5 +1,8 @@
 #!/bin/sh
 set -eu
 here=$(dirname "$(readlink -f "$0")")
-if [ "$#" = 0 ]; then set -- gui; fi
+if [ "$#" = 0 ] || { [ "$#" = 1 ] && [ "$1" = gui ]; }; then
+    exec "$here/usr/lib/rufus-linux/python/bin/python3" -B -I \
+        "$here/usr/lib/rufus-linux/gui.py" "$here/usr/bin/rufus-linux"
+fi
 exec "$here/usr/bin/rufus-linux" "$@"
