@@ -1,6 +1,6 @@
-# Rufus для Linux — 0.2.0 Preview
+# Rufus для Linux — 0.2.1 Preview
 
-[Скачать сборки](https://github.com/Dezijer/rufus-for-Linux-/releases/tag/linux-v0.2.0) · [English](README.md) · [Все команды](linux/README.md) · [Испытания](linux/TESTING.md)
+[Скачать сборки](https://github.com/Dezijer/rufus-for-Linux/releases/tag/linux-v0.2.1) · [English](README.md) · [Все команды](linux/README.md) · [Испытания](linux/TESTING.md)
 
 Неофициальная версия Rufus для Linux x86-64 и ARM64. Графический интерфейс
 на русском языке, справка командной строки на английском. Это предварительный
@@ -14,8 +14,8 @@
 файла со значением в `SHA256SUMS`. Например, для Debian 13 на x86-64 выполните
 
 ```sh
-sha256sum rufus-linux_0.2.0_amd64.deb
-sudo apt install ./rufus-linux_0.2.0_amd64.deb
+sha256sum rufus-linux_0.2.1_amd64.deb
+sudo apt install ./rufus-linux_0.2.1_amd64.deb
 rufus-linux gui
 ```
 
