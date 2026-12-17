@@ -1,0 +1,70 @@
+name: Linux preview packages
+
+on:
+  push:
+    branches: ['release/linux-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Match version and release branch
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' linux/Cargo.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "release/linux-v$version"
+          echo "tag=linux-v$version" >> "$GITHUB_OUTPUT"
+      - name: Install package tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm rpm2cpio cpio squashfs-tools qemu-user
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      - name: Build and verify both architectures
+        working-directory: linux
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          cargo test --locked --target x86_64-unknown-linux-musl
+          cargo build --locked --release --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+          packaging/build
+          tests/packages
+          cat target/dist/SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages
+          path: linux/target/dist/
+          if-no-files-found: error
+
+  attach:
+    needs: package
+    if: github.repository == 'Dezijer/rufus-for-Linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-packages
+          path: dist
+      - name: Attach to an existing matching preview draft
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.package.outputs.tag }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish |
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .isPrerelease and .targetCommitish == $sha'
+          sha256sum -c SHA256SUMS
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" PKGBUILD SHA256SUMS *.rpm *.deb *.AppImage *.tar.gz

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Rufus for Linux
+Name[ru]=Rufus для Linux
+Comment=Prepare Windows installers and write disk images to USB
+Comment[ru]=Создание установщиков Windows и запись образов на USB
+Exec=rufus-linux gui
+Icon=rufus-linux
+Terminal=false
+Categories=System;Utility;
+StartupNotify=true

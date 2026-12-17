@@ -1,70 +1,49 @@
-Rufus: The Reliable USB Formatting Utility
-==========================================
+# Rufus for Linux
 
-[![VS2022 Build Status](https://img.shields.io/github/actions/workflow/status/pbatard/rufus/vs2026.yml?branch=master&style=flat-square&label=VS2026%20Build)](https://github.com/pbatard/rufus/actions/workflows/vs2026.yml)
-[![MinGW Build Status](https://img.shields.io/github/actions/workflow/status/pbatard/rufus/mingw.yml?branch=master&style=flat-square&label=MinGW%20Build)](https://github.com/pbatard/rufus/actions/workflows/mingw.yml)
-[![Coverity Scan Status](https://img.shields.io/coverity/scan/2172.svg?style=flat-square&label=Coverity%20Analysis)](https://scan.coverity.com/projects/pbatard-rufus)  
-[![Latest Release](https://img.shields.io/github/release-pre/pbatard/rufus.svg?style=flat-square&label=Latest%20Release)](https://github.com/pbatard/rufus/releases)
-[![Licence](https://img.shields.io/badge/license-GPLv3-blue.svg?style=flat-square&label=License)](https://www.gnu.org/licenses/gpl-3.0.en.html)
-[![Download Stats](https://img.shields.io/github/downloads/pbatard/rufus/total.svg?label=Downloads&style=flat-square)](https://github.com/pbatard/rufus/releases)
-[![Contributors](https://img.shields.io/github/contributors/pbatard/rufus.svg?style=flat-square&label=Contributors)](https://github.com/pbatard/rufus/graphs/contributors)
+[Download 0.2.0 Preview](https://github.com/Dezijer/rufus-for-Linux-/releases/tag/linux-v0.2.0) · [Русская инструкция](README.ru.md) · [Linux guide](linux/README.md) · [Contributing](CONTRIBUTING.md)
 
-![Rufus logo](https://raw.githubusercontent.com/pbatard/rufus/master/res/icons/rufus-128.png)
+Write bootable USB media from Linux using a desktop app or the command line.
+This community fork of [Rufus](https://github.com/pbatard/rufus) targets x86-64
+and ARM64. The Linux app is experimental. The desktop UI is in Russian and
+the CLI is in English.
 
-Rufus is a utility that helps format and create bootable USB flash drives.
+![Linux desktop showing Windows boot options and the destination image picker](linux/docs/desktop.png)
 
-Features
---------
+| Task | Where to start |
+| --- | --- |
+| Write a raw disk image or hybrid ISO | Choose the USB device, run a dry run, then confirm the write. |
+| Prepare a Windows installer | Choose FAT32 or UEFI:NTFS, MBR or GPT. Legacy BIOS uses MBR and FAT32. |
+| Use an external USB SSD | Explicitly opt in and confirm the disk sequence. Fixed drives are hidden by default. |
+| Check a drive | Scan for read errors or perform a destructive full-capacity comparison. |
+| Keep files across Linux live sessions | Append ext4 storage to a compatible MBR hybrid image. |
+| Verify an ISO | Calculate SHA-256 or SHA-512. Verified downloads are available from the CLI. |
 
-* Format USB, flash card and virtual drives to FAT/FAT32/NTFS/UDF/exFAT/ReFS/ext2/ext3
-* Create DOS bootable USB drives using [FreeDOS](https://www.freedos.org) or MS-DOS
-* Create BIOS or UEFI bootable drives, including [UEFI bootable NTFS](https://github.com/pbatard/uefi-ntfs)
-* Create bootable drives from bootable ISOs (Windows, Linux, etc.)
-* Create bootable drives from bootable disk images, including compressed ones
-* Create Windows 11 installation drives for PCs that don't have TPM or Secure Boot
-* Create [Windows To Go](https://en.wikipedia.org/wiki/Windows_To_Go) drives
-* Create VHD/DD, VHDX and FFU images of an existing drive
-* Create persistent Linux partitions
-* Compute MD5, SHA-1, SHA-256 and SHA-512 checksums of the selected image
-* Perform runtime validation of UEFI bootable media
-* Improve Windows installation experience by automatically setting up OOBE parameters (local account, privacy options, etc.)
-* Perform bad blocks checks, including detection of "fake" flash drives
-* Download official Microsoft Windows 8, Windows 10 or Windows 11 retail ISOs
-* Download [UEFI Shell](https://github.com/pbatard/UEFI-Shell) ISOs
-* Modern and familiar UI, with [38 languages natively supported](https://github.com/pbatard/rufus/wiki/FAQ#What_languages_are_natively_supported_by_Rufus)
-* Small footprint. No installation required.
-* Portable. Secure Boot compatible.
-* 100% [Free Software](https://www.gnu.org/philosophy/free-sw) ([GPL v3](https://www.gnu.org/licenses/gpl-3.0))
+**Writing or testing capacity destroys data on the selected disk.** Back up
+the drive first. Unmount every partition and check the model, size and path.
+A read-only scan and dry run are available before writing.
 
-Linux CLI
----------
+## Get started
 
-This fork includes an experimental [Rust CLI for Linux](linux/README.md) that writes raw images and hybrid ISOs to removable USB disks and prepares Windows installer media for UEFI.
+[Download the preview](https://github.com/Dezijer/rufus-for-Linux-/releases/tag/linux-v0.2.0)
+for your architecture. Native packages include the desktop launcher and
+Polkit policy. For example, after downloading the x86-64 Debian package, run
 
-Compilation
------------
+```sh
+sudo apt install ./rufus-linux_0.2.0_amd64.deb
+rufus-linux gui
+```
 
-Use either Visual Studio 2026 or MinGW and then invoke the `.sln` or `configure`/`make` respectively.
+To build from this repository, use Rust 1.85 or newer and a system linker.
 
-#### Visual Studio
+```sh
+cargo build --manifest-path linux/Cargo.toml --release --locked
+linux/target/release/rufus-linux list
+```
 
-Rufus is an OSI compliant Open Source project. You are entitled to
-download and use the *freely available* [Visual Studio Community Edition](https://www.visualstudio.com/vs/community/)
-to build, run or develop for Rufus. As per the Visual Studio Community Edition license,
-this applies regardless of whether you are an individual or a corporate user.
+See [dependencies and examples](linux/README.md) for image preparation,
+portable Windows deployment and the exact limits of verification.
+[Testing notes](linux/TESTING.md) distinguish synthetic media, virtual USB
+devices and checks that still require hardware.
 
-Additional information
-----------------------
-
-Rufus provides extensive information about what it is doing, either through its
-easily accessible log, or through the [Windows debug facility](https://docs.microsoft.com/en-us/sysinternals/downloads/debugview).
-
-* [__Official Website__](https://rufus.ie)
-* [FAQ](https://github.com/pbatard/rufus/wiki/FAQ)
-* [Security and safety measures](https://github.com/pbatard/rufus/wiki/Security)
-
-Enhancements/Bugs
------------------
-
-Please use the [GitHub issue tracker](https://github.com/pbatard/rufus/issues)
-for reporting problems or suggesting new features.
+For the original Windows application, see the [upstream project](https://github.com/pbatard/rufus).
+[License](LICENSE.txt) · [Security policy](SECURITY.md)

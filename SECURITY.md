@@ -1,9 +1,22 @@
-# Reporting a security vulnerability
+# Reporting a security concern
 
-To report a **security** vulnerability for Rufus (i.e. an issue that you believe could lead to malicious actors being able to exploit the Rufus application), please e-mail support@akeo.ie.
+## Linux CLI
 
-Please do **NOT** use the e-mail above if you have a regular issue, such as a problem creating or using a bootable drive. Instead go back to https://github.com/pbatard/rufus/issues and create an issue using the regular *Issue Report* template.
+Please keep sensitive details out of public issues, pull requests and logs.
+If **Report a vulnerability** is available under this fork's
+[Security tab](https://github.com/Dezijer/rufus-for-Linux-/security),
+use it to contact the maintainer privately. Otherwise, use a private contact
+listed by the [fork owner](https://github.com/Dezijer) if available.
+If no private channel is listed, wait for one before sharing sensitive details.
 
-For any security vulnerability report, we kindly ask you to respect [responsible disclosure](https://en.wikipedia.org/wiki/Responsible_disclosure) practices.
+Include the affected version or commit, Linux distribution, kernel version
+and a short description of the impact. Remove personal data, device serial
+numbers and private paths. Do not attach disk images containing personal files.
 
-In return, we will endeavour to respond to security vulnerability reports within 48 hours.
+For ordinary build or usage problems, see [Contributing](CONTRIBUTING.md).
+
+## Original Windows application
+
+For concerns affecting upstream Rufus, follow the
+[upstream security policy](https://github.com/pbatard/rufus/security/policy).
+The upstream team maintains the Windows application independently of this fork.

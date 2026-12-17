@@ -1,0 +1,90 @@
+name: Linux CLI
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'linux/**'
+      - 'src/ms-sys/inc/**'
+      - 'res/uefi/uefi-ntfs.img'
+      - '.github/workflows/linux.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'linux/**'
+      - 'src/ms-sys/inc/**'
+      - 'res/uefi/uefi-ntfs.img'
+      - '.github/workflows/linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: linux
+
+jobs:
+  test:
+    name: Rust stable on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends genisoimage mtools wimtools python3-pycdlib python3-tk xauth xvfb fdisk ntfs-3g e2fsprogs
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - name: Check formatting and lints
+        run: |
+          cargo +stable fmt --check
+          cargo +stable clippy --all-targets --locked -- -D warnings
+      - name: Rust safety lints
+        run: |
+          cargo +stable clippy --locked --all-targets -- \
+            -D clippy::undocumented_unsafe_blocks -D clippy::cast_ptr_alignment \
+            -D clippy::uninit_vec -D clippy::mem_forget -D unsafe_op_in_unsafe_fn
+      - name: Test with synthetic media
+        run: cargo +stable test --locked -- --include-ignored
+      - name: Build and check the CLI
+        run: |
+          cargo +stable build --release --locked
+          target/release/rufus-linux --version
+          target/release/rufus-linux --help
+
+      - name: Exercise media tools and the desktop
+        run: |
+          python3 tests/media_test.py
+          xvfb-run -a python3 tests/desktop.py
+      - name: Save the tested executable
+        uses: actions/upload-artifact@v7
+        with:
+          name: rufus-linux-${{ runner.arch }}
+          path: linux/target/release/rufus-linux
+          if-no-files-found: error
+      - name: Boot Linux and exercise file-backed USB drives
+        if: runner.arch == 'X64'
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio dosfstools linux-image-generic zstd
+          kernel=$(find /boot -maxdepth 1 -name 'vmlinuz-*-generic' | sort -V | tail -1)
+          sudo install -m 0644 "$kernel" "$RUNNER_TEMP/kernel"
+          KERNEL="$RUNNER_TEMP/kernel" KERNEL_VERSION="${kernel##*/vmlinuz-}" tests/qemu
+
+  minimum-rust:
+    name: Minimum Rust version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.85.0 --profile minimal
+      - run: cargo +1.85.0 test --locked

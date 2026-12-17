@@ -3,6 +3,8 @@ name: VS2026
 on: 
   push:
     paths-ignore:
+      - 'linux/**'
+      - '.github/workflows/linux.yml'
       - '.github/ISSUE_TEMPLATE/**'
       - '.gitignore'
       - '.gitattributes'
@@ -16,6 +18,9 @@ on:
   pull_request:
     branches: [master]
     paths-ignore:
+      - 'linux/**'
+      - '.github/workflows/linux.yml'
+      - '.github/ISSUE_TEMPLATE/**'
       - '.gitignore'
       - '.gitattributes'
       - 'res/**'
