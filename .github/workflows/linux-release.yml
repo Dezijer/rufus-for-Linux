@@ -48,7 +48,7 @@ jobs:
 
   attach:
     needs: package
-    if: github.repository == 'Dezijer/rufus-for-Linux-'
+    if: github.repository == 'Dezijer/rufus-for-Linux'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

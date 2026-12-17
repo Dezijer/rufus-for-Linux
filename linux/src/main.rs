@@ -125,7 +125,8 @@ fn run(args: &[OsString]) -> io::Result<()> {
     match args {
         [command] if command == "gui" => {
             let status = std::process::Command::new("python3")
-                .args(["-B", "-P", "-c", include_str!("gui.py")])
+                // Isolate sys.path on Python 3.10 as well as newer versions.
+                .args(["-B", "-I", "-c", include_str!("gui.py")])
                 .arg(env::current_exe()?)
                 .status()?;
             if status.success() {
