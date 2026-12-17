@@ -52,6 +52,10 @@ EOF
         curl -fLsS --proto '=https' "https://github.com/AppImage/type2-runtime/releases/download/continuous/$runtime" -o "$work/$runtime"
     fi
     echo "$digest  $work/$runtime" | sha256sum -c -
+    # Only the AppImage includes a Python/Tk runtime. Native packages continue
+    # using their declared system dependencies.
+    sh packaging/bundle-appimage-python "$arch" "$usr/lib/rufus-linux/python"
+    install -Dm644 src/gui.py "$usr/lib/rufus-linux/gui.py"
     install -m755 packaging/AppRun "$dir/AppRun"
     cp "$usr"/share/applications/*.desktop "$dir/"
     cp "$usr/share/icons/hicolor/256x256/apps/rufus-linux.png" "$dir/"

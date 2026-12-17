@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+arch=$1
+dest=$2
+case "$arch" in
+    x86_64) sha=482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad ;;
+    aarch64) sha=377068f63325422b75679c9c1b3f9a73d5630ea545b289cfe4bc6b969dfd1c20 ;;
+    *) echo "Unsupported architecture: $arch" >&2; exit 2 ;;
+esac
+stamp=20261215
+name="cpython-3.12.16%2B$stamp-$arch-unknown-linux-gnu-install_only_stripped.tar.gz"
+archive=$(mktemp)
+trap 'rm -f -- "$archive"' EXIT
+curl -fLsS --retry 2 --proto '=https' "https://github.com/astral-sh/python-build-standalone/releases/download/$stamp/$name" -o "$archive"
+printf '%s  %s\n' "$sha" "$archive" | sha256sum -c -
+mkdir -p "$dest"
+tar --strip-components=1 -xzf "$archive" -C "$dest"
+test -x "$dest/bin/python3"
